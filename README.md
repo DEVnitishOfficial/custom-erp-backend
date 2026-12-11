@@ -21,6 +21,8 @@ custom-erp/development/frappe-bench/apps/
 ```
 custom_erp_backend/                 ← repo root (bench installs apps from here)
 ├── custom_erp_backend/             ← the Python package
+│   ├── api/                        APIs for the Next.js frontend (one file per area)
+│   │   └── session.py              who is logged in, CSRF token
 │   ├── hooks.py                    how the app plugs into Frappe (events, overrides, fixtures)
 │   ├── modules.txt                 the app's modules
 │   ├── patches.txt  patches/       data migration patches
@@ -32,6 +34,16 @@ custom_erp_backend/                 ← repo root (bench installs apps from here
 ├── LICENSE
 └── README.md
 ```
+
+## APIs
+
+Our APIs live in `custom_erp_backend/api/`, one file per area. Call them at `/api/method/custom_erp_backend.api.<file>.<function>`. Standard ERPNext data (Sales Order, Customer, and so on) does not need our own API: use Frappe's built-in `/api/resource/...` and `/api/method/...`.
+
+| Method | URL | Returns |
+| --- | --- | --- |
+| GET | `/api/method/custom_erp_backend.api.session.get_session_info` | Logged out: `{"user": "Guest"}`. Logged in: `user`, `full_name` and `csrf_token`. |
+
+**Why `get_session_info` exists:** Frappe accepts POST, PUT and DELETE from a logged-in user only with the session's CSRF token in the `X-Frappe-CSRF-Token` header. Desk gets the token from its page HTML. Our Next.js frontend has no such page, so it asks this API.
 
 ## Installation
 
