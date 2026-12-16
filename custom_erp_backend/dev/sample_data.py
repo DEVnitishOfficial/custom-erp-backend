@@ -8,6 +8,8 @@ What it makes, so selling screens can be tried with real GST:
 - the default company becomes GST-registered in Delhi (a test GSTIN and a company address),
   only if it has no GSTIN yet
 - 5 items (4 goods, 1 service) with HSN/SAC codes, 18% GST and selling prices
+- 50 of each stock item in the company's default warehouse (a submitted Material Receipt),
+  only for items with no stock there, so deliveries can be submitted
 - 4 customers: in Delhi (in-state, CGST + SGST), in Maharashtra and Karnataka
   (out-of-state, IGST), and an unregistered walk-in customer
 
@@ -60,6 +62,7 @@ def create():
 		_make_item(company, abbr, *row)
 	for row in CUSTOMERS:
 		_make_customer(*row)
+	_add_opening_stock(company)
 
 	frappe.db.commit()
 	print(f"Sample data ready for {company}.")
@@ -151,3 +154,35 @@ def _make_customer(name, state, state_code, city, pincode, pan):
 		}
 	).insert(ignore_permissions=True)
 	print(f"Customer {name} ({state}, {gstin or 'unregistered'})")
+
+
+def _add_opening_stock(company: str):
+	"""Stock to deliver from: 50 of each stock item at 60% of its selling price."""
+	warehouse = frappe.get_cached_value("Company", company, "default_warehouse")
+	if not warehouse:
+		print("The company has no default warehouse: no stock added.")
+		return
+
+	rows = []
+	for code, _name, _group, _hsn, _rate, is_stock, _uom, price in ITEMS:
+		if not is_stock:
+			continue
+		if frappe.db.get_value("Bin", {"item_code": code, "warehouse": warehouse}, "actual_qty"):
+			continue
+		rows.append(
+			{"item_code": code, "qty": 50, "t_warehouse": warehouse, "basic_rate": round(price * 0.6)}
+		)
+
+	if not rows:
+		return
+	entry = frappe.get_doc(
+		{
+			"doctype": "Stock Entry",
+			"stock_entry_type": "Material Receipt",
+			"company": company,
+			"items": rows,
+		}
+	)
+	entry.insert()
+	entry.submit()
+	print(f"Stock added in {warehouse}: {entry.name}.")
