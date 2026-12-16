@@ -9,8 +9,12 @@ What it makes, so the selling and buying screens can be tried with real GST and 
   only if it has no GSTIN yet
 - 6 items (4 goods, 2 services) with HSN/SAC codes, 18% GST, selling prices and buying
   prices (60% of the selling price)
-- 50 of each stock item in the company's default warehouse (a submitted Material Receipt),
-  only for items with no stock there, so deliveries can be submitted
+- 50 of each stock item in the company's default warehouse, as opening stock (a Stock
+  Reconciliation "Opening Stock" against the Temporary Opening account, so it is not
+  counted as income or expense), only for items with no stock there, so deliveries can be
+  submitted
+- an expense account "Professional Fees" under Indirect Expenses, the expense account of
+  the consulting item, so a consultant's bill is not booked as cost of goods sold
 - 4 customers: in Delhi (in-state, CGST + SGST), in Maharashtra and Karnataka
   (out-of-state, IGST), and an unregistered walk-in customer
 - 3 suppliers with PAN and GSTIN: a goods supplier in Delhi (no TDS), a consultant in
@@ -107,6 +111,7 @@ def create():
 		_make_supplier(*row)
 	_make_bank_account(company, abbr)
 	_make_rejected_warehouse(company)
+	_make_professional_fees_account(company, abbr)
 	_add_opening_stock(company)
 
 	frappe.db.commit()
@@ -303,19 +308,58 @@ def _add_opening_stock(company: str):
 		if frappe.db.get_value("Bin", {"item_code": code, "warehouse": warehouse}, "actual_qty"):
 			continue
 		rows.append(
-			{"item_code": code, "qty": 50, "t_warehouse": warehouse, "basic_rate": round(price * 0.6)}
+			{
+				"item_code": code,
+				"qty": 50,
+				"warehouse": warehouse,
+				"valuation_rate": round(price * BUYING_SHARE),
+			}
 		)
 
 	if not rows:
 		return
+	# Opening stock is balanced against Temporary Opening (an asset account), as ERPNext's
+	# opening-stock flow does; a Material Receipt would book it as Stock Adjustment, an expense.
+	temporary = frappe.db.get_value(
+		"Account", {"company": company, "account_type": "Temporary", "is_group": 0}, "name"
+	)
 	entry = frappe.get_doc(
 		{
-			"doctype": "Stock Entry",
-			"stock_entry_type": "Material Receipt",
+			"doctype": "Stock Reconciliation",
+			"purpose": "Opening Stock",
 			"company": company,
+			"expense_account": temporary,
 			"items": rows,
 		}
 	)
 	entry.insert()
 	entry.submit()
-	print(f"Stock added in {warehouse}: {entry.name}.")
+	print(f"Opening stock in {warehouse}: {entry.name}.")
+
+
+def _make_professional_fees_account(company: str, abbr: str):
+	"""An expense account for consultants' bills, set on the consulting item."""
+	account = f"Professional Fees - {abbr}"
+	if not frappe.db.exists("Account", account):
+		parent = frappe.db.get_value(
+			"Account", {"company": company, "account_name": "Indirect Expenses", "is_group": 1}, "name"
+		)
+		frappe.get_doc(
+			{
+				"doctype": "Account",
+				"account_name": "Professional Fees",
+				"company": company,
+				"parent_account": parent,
+				"root_type": "Expense",
+			}
+		).insert(ignore_permissions=True)
+		print(f"Expense account {account}")
+
+	item = frappe.get_doc("Item", "CONSULT-HR")
+	row = next((d for d in item.item_defaults if d.company == company), None)
+	if not row:
+		row = item.append("item_defaults", {"company": company})
+	if row.expense_account != account:
+		row.expense_account = account
+		item.save(ignore_permissions=True)
+		print(f"CONSULT-HR expenses go to {account}")
