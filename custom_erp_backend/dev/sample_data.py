@@ -18,6 +18,7 @@ What it makes, so the selling and buying screens can be tried with real GST and 
   The TDS categories are India Compliance's.
 - a bank account "HDFC Bank" under Bank Accounts, the company's default bank account, used
   by the bank modes of payment (Wire Transfer, Cheque, Bank Draft)
+- a "Rejected Goods" warehouse, for goods refused at receipt
 
 The GSTINs are made up but pass the check digit, so India Compliance accepts them.
 Never run this on a real site.
@@ -75,6 +76,7 @@ SUPPLIERS = [
 ]
 
 BANK_ACCOUNT = "HDFC Bank"
+REJECTED_WAREHOUSE = "Rejected Goods"
 BANK_MODES = ("Wire Transfer", "Cheque", "Bank Draft")
 
 
@@ -104,6 +106,7 @@ def create():
 	for row in SUPPLIERS:
 		_make_supplier(*row)
 	_make_bank_account(company, abbr)
+	_make_rejected_warehouse(company)
 	_add_opening_stock(company)
 
 	frappe.db.commit()
@@ -269,6 +272,21 @@ def _make_bank_account(company: str, abbr: str):
 		if not any(row.company == company for row in mode_doc.accounts):
 			mode_doc.append("accounts", {"company": company, "default_account": account})
 			mode_doc.save(ignore_permissions=True)
+
+
+def _make_rejected_warehouse(company: str):
+	if frappe.db.exists("Warehouse", {"warehouse_name": REJECTED_WAREHOUSE, "company": company}):
+		return
+	parent = frappe.db.get_value("Warehouse", {"company": company, "is_group": 1}, "name")
+	warehouse = frappe.get_doc(
+		{
+			"doctype": "Warehouse",
+			"warehouse_name": REJECTED_WAREHOUSE,
+			"company": company,
+			"parent_warehouse": parent,
+		}
+	).insert(ignore_permissions=True)
+	print(f"Warehouse {warehouse.name}")
 
 
 def _add_opening_stock(company: str):

@@ -32,7 +32,8 @@ SUPPORTED = {
 
 # Fields taken over from get_party_details when the customer or supplier changes: the
 # addresses, GSTINs and place of supply (India Compliance), the tax template and its tax
-# rows, and for suppliers their TDS category. A field the DocType lacks is skipped.
+# rows. A field the DocType lacks is skipped. (A supplier's TDS category goes on each
+# purchase bill row, filled by set_missing_values; only a TDS group is on the header.)
 PARTY_FIELDS = (
 	"customer_name",
 	"customer_address",
@@ -71,7 +72,6 @@ PARTY_FIELDS = (
 	"dispatch_address_display",
 	"is_reverse_charge",
 	"buying_price_list",
-	"tax_withholding_category",
 	"tax_withholding_group",
 	"credit_to",
 	"due_date",
