@@ -12,6 +12,7 @@ validates and calculates again.
 import frappe
 from erpnext.accounts.party import get_party_details
 from frappe import _
+from frappe.utils import flt
 
 # Only these DocTypes can be prepared here. Add more as their screens are built.
 SUPPORTED = {
@@ -62,6 +63,8 @@ def prepare(doc: str | dict, party_changed: bool = False) -> dict:
 	- Item rows with only item_code and qty get their name, UOM, rate from the price
 	  list and GST rate, as Desk does when an item is picked.
 	- Totals, taxes, rounding and the amount in words are calculated by ERPNext.
+	- Rows with a warehouse get the stock there now (actual_qty); rows of items not
+	  kept in stock (services) get none.
 
 	Returns the document as it would be saved. Nothing is written to the database.
 	"""
@@ -93,7 +96,9 @@ def prepare(doc: str | dict, party_changed: bool = False) -> dict:
 			if hasattr(document, "set_total_in_words"):
 				document.set_total_in_words()
 
-		return document.as_dict(convert_dates_to_str=True)
+		result = document.as_dict(convert_dates_to_str=True)
+		_refresh_stock(document, result)
+		return result
 	finally:
 		# set_missing_values never writes, but roll back anything a hook might have done.
 		frappe.db.rollback(save_point="prepare_document")
@@ -116,3 +121,24 @@ def _apply_party_details(document, party: str, config: dict):
 			document.set(field, details.get(field))
 	if not document.get("selling_price_list"):
 		document.selling_price_list = frappe.db.get_single_value("Selling Settings", "selling_price_list")
+
+
+def _refresh_stock(document, result: dict):
+	"""ERPNext fills actual_qty once, when the item is picked; after a warehouse
+	change it would show the old warehouse's stock. Read it again for every row.
+	Items not kept in stock (services) get None, so the form shows no stock for them
+	(as_dict would turn None into 0, so this works on the returned dict)."""
+	items_field = document.meta.get_field("items")
+	if not items_field or not frappe.get_meta(items_field.options).has_field("actual_qty"):
+		return
+	for row in result.get("items") or []:
+		if not row.get("item_code"):
+			continue
+		if not frappe.get_cached_value("Item", row["item_code"], "is_stock_item"):
+			row["actual_qty"] = None
+		elif row.get("warehouse"):
+			row["actual_qty"] = flt(
+				frappe.db.get_value(
+					"Bin", {"item_code": row["item_code"], "warehouse": row["warehouse"]}, "actual_qty"
+				)
+			)
